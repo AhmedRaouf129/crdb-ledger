@@ -1,0 +1,60 @@
+services:
+  crdb1:
+    image: cockroachdb/cockroach:v23.1.17
+    hostname: crdb1
+    command: start --insecure --join=crdb1,crdb2,crdb3 --advertise-addr=crdb1:26257 --http-addr=0.0.0.0:8080 --locality=region=dc,az=1
+    ports:
+      - "8080:8080"
+    volumes:
+      - crdb1_data:/cockroach/cockroach-data
+    restart: unless-stopped
+
+  crdb2:
+    image: cockroachdb/cockroach:v23.1.17
+    hostname: crdb2
+    command: start --insecure --join=crdb1,crdb2,crdb3 --advertise-addr=crdb2:26257 --http-addr=0.0.0.0:8080 --locality=region=dc,az=2
+    ports:
+      - "8081:8080"
+    volumes:
+      - crdb2_data:/cockroach/cockroach-data
+    restart: unless-stopped
+
+  crdb3:
+    image: cockroachdb/cockroach:v23.1.17
+    hostname: crdb3
+    command: start --insecure --join=crdb1,crdb2,crdb3 --advertise-addr=crdb3:26257 --http-addr=0.0.0.0:8080 --locality=region=dc,az=3
+    ports:
+      - "8082:8080"
+    volumes:
+      - crdb3_data:/cockroach/cockroach-data
+    restart: unless-stopped
+
+  # one-shot: waits for a node, then inits if needed, then exits
+  init:
+    image: cockroachdb/cockroach:v23.1.17
+    entrypoint: ["/bin/sh", "/init.sh"]
+    volumes:
+      - ./scripts/init.sh:/init.sh:ro
+    depends_on:
+      - crdb1
+      - crdb2
+      - crdb3
+    restart: "no"
+
+  haproxy:
+    image: haproxy:2.9-alpine
+    ports:
+      - "26257:26257"
+      - "8025:8025"
+    volumes:
+      - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    depends_on:
+      - crdb1
+      - crdb2
+      - crdb3
+    restart: unless-stopped
+
+volumes:
+  crdb1_data:
+  crdb2_data:
+  crdb3_data:

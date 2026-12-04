@@ -1,0 +1,17 @@
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# env / secrets
+.env
+
+# editor / os
+.vscode/
+.idea/
+.DS_Store
+
+# test / load artifacts
+*.log
+results/
