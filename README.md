@@ -31,6 +31,7 @@ haproxy/haproxy.cfg    front :26257, health checks, stats :8025
 scripts/init.sh        idempotent cluster init (safe to re-run)
 scripts/wait-ready.sh  waits until all ranges are replicated
 scripts/node-status.sh node status + under-replicated check
+scripts/failover-demo.sh  kill a node, prove it survives, bring it back
 Makefile               up / down / status / kill-node / restart-node
 docs/failover-runbook.md
 ```
@@ -46,6 +47,12 @@ docs/failover-runbook.md
 | `make kill-node node=crdb2` | stop one node (chaos) |
 | `make restart-node node=crdb2` | bring it back |
 | `make logs` | follow all logs |
+
+Failover demo (writes the evidence the report needs):
+
+```bash
+./scripts/failover-demo.sh          # kills crdb2, shows it recovers
+```
 
 ## Status
 

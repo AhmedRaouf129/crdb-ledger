@@ -1,36 +1,66 @@
 # Failover runbook
 
-How to demo that the cluster survives losing a node. Used by the chaos/report
-work too, so keep the commands here copy-pasteable.
+How we show the cluster survives losing a node. This is the infra half of the
+chaos story; the app-level "no lost / no doubled transfers" check is done by the
+report/chaos work once the API exists.
 
-## 1. baseline
+## one-shot demo
+
+With the cluster up:
 
 ```bash
 make up
-make status        # 3 nodes, under_replicated = 0
+./scripts/failover-demo.sh          # kills crdb2 by default
+./scripts/failover-demo.sh crdb3    # or pick a node
 ```
 
-## 2. kill a node while the app runs
+It prints, in order: baseline, the kill, a query that still succeeds through
+HAProxy, the restart, and re-replication back to 0. Real output from a run:
 
-```bash
-make kill-node node=crdb2
+```
+### baseline
+under_replicated=0
+  crdb1    UP
+  crdb2    UP
+  crdb3    UP
+  BACKEND  UP
+check
+ok via haproxy
+
+### killing crdb2
+under_replicated=0   (>0 is expected while ranges re-replicate)
+  crdb1    UP
+  crdb2    DOWN
+  crdb3    UP
+  BACKEND  UP
+check
+still serving after node loss
+
+### restarting crdb2
+all ranges replicated
+under_replicated=0
+  crdb1    UP
+  crdb2    UP
+  crdb3    UP
+  BACKEND  UP
+check
+healthy again
 ```
 
-Expected:
-- HAProxy marks crdb2 DOWN within a couple seconds (see http://localhost:8025).
-- New connections land on crdb1/crdb3. In-flight requests get a connection
-  error and are retried by the app, so no transfer is lost or doubled.
-
-## 3. bring it back
+## manual version
 
 ```bash
+make status                       # 3 nodes, under_replicated=0
+make kill-node node=crdb2         # HAProxy marks it DOWN in ~2s
+# watch it: http://localhost:8025
 make restart-node node=crdb2
-make status        # under_replicated returns to 0 as ranges re-replicate
+make status                       # under_replicated back to 0
 ```
 
-## invariant
+## what to put in the report
 
-At every step `select sum(balance_minor) from accounts;` must be unchanged.
-That's the money-conservation check the report leans on.
+- the `failover-demo.sh` output above (or a screenshot of :8025 mid-kill)
+- the app-side invariant: `select sum(balance_minor) from accounts;` unchanged
+  across the kill, plus zero duplicated transfers (idempotency keys)
 
-(flows get filled in once the app exists)
+(app-level evidence gets linked here once the API lands)
