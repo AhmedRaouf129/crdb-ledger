@@ -3,7 +3,7 @@ COMPOSE := docker compose
 .PHONY: up down status logs init-check clean restart-node kill-node
 
 up:
-	$(COMPOSE) up -d
+	$(COMPOSE) up -d crdb1 crdb2 crdb3 haproxy
 	@echo "waiting for init to finish..."
 	$(COMPOSE) run --rm init
 	@bash scripts/wait-ready.sh

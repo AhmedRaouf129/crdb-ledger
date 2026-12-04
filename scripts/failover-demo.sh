@@ -5,15 +5,19 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+source scripts/lib.sh
 
 node="${1:-crdb2}"
 
-# everything goes through haproxy, exactly like the app will
+# everything goes through haproxy, exactly like the app will.
+# a live node is re-picked each call so this still works if we kill crdb1.
 q() {
-    docker compose exec -T crdb1 cockroach sql --insecure --host=haproxy:26257 -e "$1" 2>/dev/null
+    local n; n="$(pick_node)"
+    docker compose exec -T "$n" cockroach sql --insecure --host=haproxy:26257 -e "$1" 2>/dev/null
 }
 ur() {
-    docker compose exec -T crdb1 cockroach sql --insecure --format=csv -e \
+    local n; n="$(pick_node)"
+    docker compose exec -T "$n" cockroach sql --insecure --format=csv -e \
         "select count(*) from crdb_internal.ranges where coalesce(array_length(replicas,1),0) < 3;" 2>/dev/null | tail -n1
 }
 backends() {

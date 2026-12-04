@@ -5,9 +5,12 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+source scripts/lib.sh
 
 for _ in $(seq 1 60); do
-    ur=$(docker compose exec -T crdb1 cockroach sql --insecure --format=csv -e \
+    node="$(pick_node)"
+    [ -n "$node" ] || { sleep 1; continue; }
+    ur=$(docker compose exec -T "$node" cockroach sql --insecure --format=csv -e \
         "select count(*) from crdb_internal.ranges where coalesce(array_length(replicas,1),0) < 3;" 2>/dev/null | tail -n1)
     if [ "$ur" = "0" ]; then
         echo "all ranges replicated"

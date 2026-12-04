@@ -57,6 +57,14 @@ make restart-node node=crdb2
 make status                       # under_replicated back to 0
 ```
 
+## reading the numbers
+
+`under_replicated` here is `ranges with fewer than 3 replicas`. It stays `0`
+while a node is down, because the range metadata still lists all 3 replicas
+(one just happens to be unreachable). So a `0` during a kill is expected — it
+is *not* the proof of survival. The real proof is app-level: requests keep
+succeeding and `sum(balance_minor)` never changes.
+
 ## what to put in the report
 
 - the `failover-demo.sh` output above (or a screenshot of :8025 mid-kill)
