@@ -1,0 +1,43 @@
+Table accounts {
+  id uuid [pk, default: `gen_random_uuid()`]
+  account_name string [not null, note: 'Trimmed length 1-100']
+  currency_code string [not null, note: 'Three uppercase letters']
+  balance_minor bigint [not null, default: 0, note: 'Cached balance; update atomically with postings']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (id, currency_code) [unique]
+  }
+}
+
+Table transfers {
+  id uuid [pk, default: `gen_random_uuid()`]
+  idempotency_key string [not null, unique, note: 'Non-blank, length 1-128']
+  from_account_id uuid [not null]
+  to_account_id uuid [not null]
+  currency_code string [not null]
+  amount_minor bigint [not null, note: 'Positive integer minor units']
+  created_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (from_account_id, created_at [sort: desc], id) [name: 'transfers_sender_created_idx']
+    (to_account_id, created_at [sort: desc], id) [name: 'transfers_recipient_created_idx']
+  }
+}
+
+Table ledger_entries [note: 'Read-only view; each transfer emits one debit and one credit'] {
+  transfer_id uuid [not null, note: 'With side, logical row key']
+  account_id uuid [not null]
+  currency_code string [not null]
+  side string [not null, note: 'debit or credit']
+  amount_minor bigint [not null, note: 'Positive integer minor units']
+  created_at timestamptz [not null]
+
+}
+
+Ref: transfers.(from_account_id, currency_code) > accounts.(id, currency_code) [delete: restrict, update: restrict]
+Ref: transfers.(to_account_id, currency_code) > accounts.(id, currency_code) [delete: restrict, update: restrict]
+// Conceptual view lineage; these are not independently declared SQL foreign keys.
+Ref: ledger_entries.(account_id, currency_code) > accounts.(id, currency_code)
+Ref: ledger_entries.transfer_id > transfers.id

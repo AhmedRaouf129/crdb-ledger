@@ -1,0 +1,33 @@
+erDiagram
+    ACCOUNTS {
+        UUID id PK
+        STRING account_name
+        STRING currency_code
+        INT8 balance_minor
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+
+    TRANSFERS {
+        UUID id PK
+        STRING idempotency_key UK
+        UUID from_account_id FK
+        UUID to_account_id FK
+        STRING currency_code
+        INT8 amount_minor
+        TIMESTAMPTZ created_at
+    }
+
+    LEDGER_ENTRIES {
+        UUID transfer_id "logical key with side"
+        UUID account_id "derived from sender or recipient"
+        STRING currency_code
+        STRING side
+        INT8 amount_minor
+        TIMESTAMPTZ created_at
+    }
+
+    ACCOUNTS ||--o{ TRANSFERS : sends
+    ACCOUNTS ||--o{ TRANSFERS : receives
+    ACCOUNTS ||--o{ LEDGER_ENTRIES : records
+    TRANSFERS ||--|{ LEDGER_ENTRIES : "view emits debit and credit"

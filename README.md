@@ -41,6 +41,7 @@ scripts/node-status.sh node liveness, replica placement and leaseholders
 scripts/failover-demo.sh  stop one node, read via HAProxy, verify recovery
 Makefile               up / down / status / kill-node / restart-node
 docs/failover-runbook.md
+DB Schema/             CockroachDB schema, indexes, demo seed, transfer CLI, and ERDs
 ```
 
 ## Makefile targets
@@ -60,6 +61,10 @@ docs/failover-runbook.md
 See the [failover runbook](docs/failover-runbook.md) for the demo with a
 different node, the manual steps, and what to capture for the report.
 
+See [DB Schema/README.md](DB%20Schema/README.md) for schema setup, seed data,
+validation, and database design details.
+
 ## Status
 
-The cluster is ready for schema and app development.
+The three-node cluster is ready for schema and app development. The database
+schema and seed instructions are in `DB Schema/`.
