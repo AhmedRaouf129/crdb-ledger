@@ -1,23 +1,30 @@
 #!/usr/bin/env bash
-# block until every range has all its replicas (or give up after ~60s).
-# right after `make up` the ranges are still being placed, so status would
-# otherwise show a scary under-replicated count that is about to go to 0.
+# Give replica placement and HAProxy's checks time to settle on a fresh cluster.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 source scripts/lib.sh
 
-for _ in $(seq 1 60); do
-    node="$(pick_node)"
-    [ -n "$node" ] || { sleep 1; continue; }
-    ur=$(docker compose exec -T "$node" cockroach sql --insecure --format=csv -e \
-        "select count(*) from crdb_internal.ranges where coalesce(array_length(replicas,1),0) < 3;" 2>/dev/null | tail -n1)
-    if [ "$ur" = "0" ]; then
-        echo "all ranges replicated"
+deadline=$((SECONDS + 120))
+while :; do
+    if ! states=$(proxy_states 2>/dev/null) || ! proxy_matches "$states"; then
+        states=${states//$'\n'/, }
+        reason="HAProxy needs all three backends UP (${states:-no stats response})"
+    elif ! node=$(pick_node 2>/dev/null); then
+        reason="no running CockroachDB node accepts SQL"
+    elif ! count=$(replica_gaps "$node" 2>/dev/null) || [ "$count" != 0 ]; then
+        reason="range replica placement incomplete (under_replicated=${count:-unknown})"
+    elif ! sql "$node" --host=haproxy:26257 -e 'select 1' >/dev/null 2>&1; then
+        reason="SQL query through HAProxy failed"
+    elif ! published_sql_ready 2>/dev/null; then
+        reason="no PostgreSQL response on the published HAProxy port"
+    else
+        printf 'all ranges replicated; HAProxy ready\nunder_replicated=0\n%s\n' "$states"
         exit 0
+    fi
+    if (( SECONDS >= deadline )); then
+        printf 'cluster not ready: %s; check make logs\n' "$reason" >&2
+        exit 1
     fi
     sleep 1
 done
-
-echo "still under-replicated after 60s (count=$ur)"
-exit 0

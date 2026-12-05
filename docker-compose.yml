@@ -4,7 +4,7 @@ services:
     hostname: crdb1
     command: start --insecure --join=crdb1,crdb2,crdb3 --advertise-addr=crdb1:26257 --http-addr=0.0.0.0:8080 --locality=region=dc,az=1
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     volumes:
       - crdb1_data:/cockroach/cockroach-data
     restart: unless-stopped
@@ -14,7 +14,7 @@ services:
     hostname: crdb2
     command: start --insecure --join=crdb1,crdb2,crdb3 --advertise-addr=crdb2:26257 --http-addr=0.0.0.0:8080 --locality=region=dc,az=2
     ports:
-      - "8081:8080"
+      - "127.0.0.1:8081:8080"
     volumes:
       - crdb2_data:/cockroach/cockroach-data
     restart: unless-stopped
@@ -24,7 +24,7 @@ services:
     hostname: crdb3
     command: start --insecure --join=crdb1,crdb2,crdb3 --advertise-addr=crdb3:26257 --http-addr=0.0.0.0:8080 --locality=region=dc,az=3
     ports:
-      - "8082:8080"
+      - "127.0.0.1:8082:8080"
     volumes:
       - crdb3_data:/cockroach/cockroach-data
     restart: unless-stopped
@@ -44,8 +44,8 @@ services:
   haproxy:
     image: haproxy:2.9-alpine
     ports:
-      - "26257:26257"
-      - "8025:8025"
+      - "127.0.0.1:26257:26257"
+      - "127.0.0.1:8025:8025"
     volumes:
       - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
     depends_on:

@@ -5,24 +5,25 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/lib.sh
 
-node="$(pick_node)"
-if [ -z "$node" ]; then
-    echo "no running crdb node found. is the cluster up? (make up)"
+if ! node=$(pick_node); then
+    echo "no running CockroachDB node accepts SQL. is the cluster up? (make up)" >&2
     exit 1
 fi
 
 echo "== node status =="
-docker compose exec -T "$node" cockroach node status --insecure
+crdb_exec "$node" cockroach node status --insecure
 
 echo
-echo "== under-replicated ranges (want 0) =="
-ur=$(docker compose exec -T "$node" cockroach sql --insecure --format=csv -e \
-    "select count(*) from crdb_internal.ranges where coalesce(array_length(replicas,1),0) < 3;" 2>/dev/null | tail -n1)
+echo "== ranges with fewer than 3 replicas listed (want 0) =="
+if ! ur=$(replica_gaps "$node" 2>/dev/null); then
+    echo "could not read replica placement from $node" >&2
+    exit 1
+fi
 echo "under_replicated=$ur"
 
 echo
 echo "== leaseholders per node =="
-docker compose exec -T "$node" cockroach sql --insecure -e \
+sql "$node" -e \
     "select lease_holder, count(*) as ranges from crdb_internal.ranges group by lease_holder order by lease_holder;" 2>/dev/null
 
 if [ "$ur" != "0" ]; then

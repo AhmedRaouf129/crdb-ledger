@@ -1,6 +1,7 @@
 COMPOSE := docker compose
+export node
 
-.PHONY: up down status logs init-check clean restart-node kill-node
+.PHONY: up down cluster-up cluster-down status logs init-check demo clean restart-node kill-node
 
 up:
 	$(COMPOSE) up -d crdb1 crdb2 crdb3 haproxy
@@ -12,6 +13,9 @@ up:
 down:
 	$(COMPOSE) down
 
+cluster-up: up
+cluster-down: down
+
 status:
 	bash scripts/node-status.sh
 
@@ -21,14 +25,15 @@ logs:
 init-check:
 	$(COMPOSE) run --rm init
 
-# node = crdb1 | crdb2 | crdb3
-restart-node:
-	@test -n "$(node)" || (echo "usage: make restart-node node=crdb2"; exit 1)
-	$(COMPOSE) restart $(node)
+demo:
+	bash scripts/failover-demo.sh "$$node"
 
-kill-node:
-	@test -n "$(node)" || (echo "usage: make kill-node node=crdb2"; exit 1)
-	$(COMPOSE) stop $(node)
+kill-node: action := stop
+restart-node: action := restart
+kill-node restart-node:
+	@case "$$node" in crdb1|crdb2|crdb3) ;; \
+		*) echo "usage: make $@ node=crdb2 (crdb1, crdb2, or crdb3)" >&2; exit 1 ;; esac
+	$(COMPOSE) $(action) "$$node"
 
 clean:
 	$(COMPOSE) down -v

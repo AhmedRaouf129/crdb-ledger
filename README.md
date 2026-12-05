@@ -5,23 +5,29 @@ multi-node CockroachDB cluster. Course: Distributed Database Systems, Fall 2026.
 
 ## Quick start (WSL)
 
-Prereqs: docker + docker compose + make. Everything runs in WSL.
+Prereqs: Docker with Compose, `make`, and `curl` in WSL (Ubuntu 24.04).
 
 ```bash
 git clone https://github.com/mahrfy/crdb-ledger.git
 cd crdb-ledger
-make up          # 3 nodes + haproxy, waits for init
-make status      # node status + under-replicated check
+make up          # waits for 3 nodes, replica placement and HAProxy SQL
+make status      # node liveness, replica placement and leaseholders
 ```
 
-That's it. The cluster is reachable through HAProxy only:
+Connect to SQL through HAProxy:
 
 ```
 postgresql://root@localhost:26257/defaultdb?sslmode=disable
 ```
 
-- DB console per node: http://localhost:8080 , :8081 , :8082
+`.env.example` has the same connection settings for the app. The cluster is
+insecure for the course demo; published ports are bound to localhost.
+
+- DB consoles: http://localhost:8080, http://localhost:8081, http://localhost:8082
 - HAProxy stats: http://localhost:8025
+
+If Docker Desktop still holds an old port after updating a running checkout,
+use `make down` followed by `make up`. The data volumes are kept.
 
 ## Layout
 
@@ -29,9 +35,10 @@ postgresql://root@localhost:26257/defaultdb?sslmode=disable
 docker-compose.yml     3x cockroach + 1x haproxy + one-shot init
 haproxy/haproxy.cfg    front :26257, health checks, stats :8025
 scripts/init.sh        idempotent cluster init (safe to re-run)
-scripts/wait-ready.sh  waits until all ranges are replicated
-scripts/node-status.sh node status + under-replicated check
-scripts/failover-demo.sh  kill a node, prove it survives, bring it back
+scripts/lib.sh         common SQL and HAProxy checks
+scripts/wait-ready.sh  waits for replica placement and HAProxy readiness
+scripts/node-status.sh node liveness, replica placement and leaseholders
+scripts/failover-demo.sh  stop one node, read via HAProxy, verify recovery
 Makefile               up / down / status / kill-node / restart-node
 docs/failover-runbook.md
 ```
@@ -40,20 +47,19 @@ docs/failover-runbook.md
 
 | target | what it does |
 |---|---|
-| `make up` | start everything, run init, print status |
-| `make down` | stop, keep data |
+| `make up` / `make cluster-up` | start, initialize and wait for readiness |
+| `make down` / `make cluster-down` | stop, keep data |
 | `make clean` | stop and wipe volumes |
 | `make status` | node + range health |
 | `make kill-node node=crdb2` | stop one node (chaos) |
 | `make restart-node node=crdb2` | bring it back |
 | `make logs` | follow all logs |
+| `make init-check` | rerun the idempotent init job |
+| `make demo` | stop `crdb2` and verify failover and recovery |
 
-Failover demo (writes the evidence the report needs):
-
-```bash
-./scripts/failover-demo.sh          # kills crdb2, shows it recovers
-```
+See the [failover runbook](docs/failover-runbook.md) for the demo with a
+different node, the manual steps, and what to capture for the report.
 
 ## Status
 
-Infra skeleton only so far. Schema, app and tests land next.
+The cluster is ready for schema and app development.
