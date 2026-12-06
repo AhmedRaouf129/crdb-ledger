@@ -127,20 +127,33 @@ def http_get(url, timeout=2):
         return r.read().decode()
 
 
-def scrape_nodes():
-    """Cumulative SQL query count + open SQL connections per node."""
+def scrape_nodes(verbose=False):
+    """Cumulative SQL statement count + open SQL connections per node.
+    Tolerates labelled metrics (name{node_id="1"} 5) and falls back to summing
+    per-statement counters if sql_query_count is missing."""
     out = {}
     for name, port in NODES.items():
         try:
-            q = c = 0.0
+            tot = {}
             for line in http_get(f"http://localhost:{port}/_status/vars").splitlines():
-                if line.startswith("sql_query_count "):
-                    q = float(line.split()[1])
-                elif line.startswith("sql_conns "):
-                    c = float(line.split()[1])
-            out[name] = (q, c)
-        except Exception:
-            out[name] = None  # node down
+                if not line or line[0] == "#":
+                    continue
+                metric = line.split("{")[0].split(" ")[0]
+                try:
+                    tot[metric] = tot.get(metric, 0.0) + float(line.rsplit(" ", 1)[1])
+                except (ValueError, IndexError):
+                    pass
+            q = tot.get("sql_query_count")
+            if q is None:
+                q = sum(tot.get(m, 0.0) for m in ("sql_select_count", "sql_insert_count",
+                                                   "sql_update_count", "sql_delete_count"))
+            out[name] = (q, tot.get("sql_conns", 0.0))
+            if verbose:
+                print(f"  metrics {name}: queries={q:.0f} conns={out[name][1]:.0f}")
+        except Exception as e:
+            out[name] = None  # node down / unreachable
+            if verbose:
+                print(f"  metrics {name}: UNREADABLE ({type(e).__name__}: {e})")
     return out
 
 
@@ -195,7 +208,7 @@ def pct(xs, p):
     return xs[min(len(xs) - 1, int(len(xs) * p))] if xs else 0.0
 
 
-def report(args, results, samples, base, final, ids):
+def report(args, results, samples, base, final, ids, base_hap):
     os.makedirs(args.out, exist_ok=True)
     t0 = min(r[0] for r in results)
     ok = [r for r in results if r[2] == "ok"]
@@ -217,8 +230,16 @@ def report(args, results, samples, base, final, ids):
     total_q = sum(node_q.values()) or 1
     share = {n: node_q[n] / total_q for n in NODES}
     hap_sessions = {}
+    last_hap = samples[-1]["haproxy"] if samples else {}
     for n in NODES:
-        hap_sessions[n] = (samples[-1]["haproxy"].get(n, (0,))[0] if samples else 0)
+        hap_sessions[n] = last_hap.get(n, (0,))[0] - base_hap.get(n, (0,))[0]
+    hap_total = sum(hap_sessions.values()) or 1
+    hap_share = {n: hap_sessions[n] / hap_total for n in NODES}
+    # prefer SQL query share; fall back to HAProxy session share if metrics unreadable
+    if sum(node_q.values()) > 0:
+        util_source, util_share = "sql_query_count", share
+    else:
+        util_source, util_share = "haproxy_sessions", hap_share
 
     # invariants
     conn = psycopg.connect(args.dsn, autocommit=True)
@@ -240,9 +261,11 @@ def report(args, results, samples, base, final, ids):
         "sql_queries_per_node": node_q,
         "sql_query_share_per_node": {n: round(s, 3) for n, s in share.items()},
         "haproxy_sessions_per_node": hap_sessions,
+        "haproxy_session_share_per_node": {n: round(v, 3) for n, v in hap_share.items()},
+        "utilisation_source": util_source,
         "invariants": {"money_conserved": conserved, "negative_balances": neg,
                        "ledger_rows": ledger_rows},
-        "all_nodes_utilised": all(s >= 0.15 for s in share.values()),
+        "all_nodes_utilised": all(s >= 0.15 for s in util_share.values()),
     }
     with open(f"{args.out}/summary.json", "w") as f:
         json.dump(summary, f, indent=2)
@@ -261,8 +284,12 @@ def report(args, results, samples, base, final, ids):
     for p, c in ((.5, "g"), (.95, "orange"), (.99, "r")):
         ax[0][1].axvline(pct(lat, p), color=c, label=f"p{int(p*100)}={pct(lat,p):.0f}ms")
     ax[0][1].set(title="Latency distribution", xlabel="ms"); ax[0][1].legend()
-    ax[1][0].bar(list(NODES), [node_q[n] for n in NODES], color=["#4c78a8", "#f58518", "#54a24b"])
-    ax[1][0].set(title="SQL queries served per node (/_status/vars)", ylabel="queries")
+    if util_source == "sql_query_count":
+        ax[1][0].bar(list(NODES), [node_q[n] for n in NODES], color=["#4c78a8", "#f58518", "#54a24b"])
+        ax[1][0].set(title="SQL queries served per node (/_status/vars)", ylabel="queries")
+    else:
+        ax[1][0].bar(list(NODES), [hap_sessions[n] for n in NODES], color=["#4c78a8", "#f58518", "#54a24b"])
+        ax[1][0].set(title="Connections routed per node (HAProxy)", ylabel="sessions")
     for n in NODES:
         pts = [(s["t"], s["nodes"].get(n)) for s in samples]
         t = [p[0] for p in pts[1:]]
@@ -300,7 +327,9 @@ def main():
 
     ids = setup(args)
     print(f"seeded {len(ids)} accounts; {args.workers} workers for {args.duration}s")
-    base = scrape_nodes()
+    base = scrape_nodes(verbose=True)
+    base_hap = scrape_haproxy(args.haproxy_port)
+    print("  haproxy:", base_hap or "UNREADABLE")
     stop, samples = threading.Event(), []
     threading.Thread(target=sampler, args=(stop, samples, args.haproxy_port), daemon=True).start()
 
@@ -312,7 +341,7 @@ def main():
     for t in threads: t.join()
     stop.set()
     final = scrape_nodes()
-    raise SystemExit(report(args, results, samples, base, final, ids))
+    raise SystemExit(report(args, results, samples, base, final, ids, base_hap))
 
 
 if __name__ == "__main__":
